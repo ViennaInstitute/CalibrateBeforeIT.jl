@@ -206,45 +206,62 @@ end
     calibration_dir = joinpath(dirname(@__DIR__), "data", "020_calibration_output")
 
     if isdir(calibration_dir)
-        countries = filter(x -> isdir(joinpath(calibration_dir, x)), readdir(calibration_dir))
+        # files live under scale=<s>/<country>/, not directly under <country>/
+        scale_dirs = filter(x -> isdir(joinpath(calibration_dir, x)) && startswith(x, "scale="), readdir(calibration_dir))
 
         negative_stocks = String[]
+        negative_benefits = String[]
         balance_violations = String[]
 
-        for country in countries
-            country_dir = joinpath(calibration_dir, country)
-            files = filter(f -> endswith(f, "_parameters_initial_conditions.jld2"), readdir(country_dir))
+        for scale_dir in scale_dirs
+            scale_path = joinpath(calibration_dir, scale_dir)
+            countries = filter(x -> isdir(joinpath(scale_path, x)), readdir(scale_path))
 
-            for file in files
-                file_path = joinpath(country_dir, file)
-                file_key = "$country/$file"
+            for country in countries
+                country_dir = joinpath(scale_path, country)
+                files = filter(f -> endswith(f, "_parameters_initial_conditions.jld2"), readdir(country_dir))
 
-                try
-                    data = load(file_path)
-                    init_conds = data["initial_conditions"]
+                for file in files
+                    file_path = joinpath(country_dir, file)
+                    file_key = "$scale_dir/$country/$file"
 
-                    # Check positive stocks
-                    for stock in ["D_I", "L_I", "D_H", "K_H", "L_G", "E_k"]
-                        if haskey(init_conds, stock)
-                            val = init_conds[stock]
-                            if val <= 0
-                                push!(negative_stocks, "$file_key: $stock = $val")
+                    try
+                        data = load(file_path)
+                        init_conds = data["initial_conditions"]
+
+                        # Check positive stocks
+                        for stock in ["D_I", "L_I", "D_H", "K_H", "L_G", "E_k"]
+                            if haskey(init_conds, stock)
+                                val = init_conds[stock]
+                                if val <= 0
+                                    push!(negative_stocks, "$file_key: $stock = $val")
+                                end
                             end
                         end
-                    end
 
-                    # Check balance sheet identity
-                    if all(haskey.(Ref(init_conds), ["E_CB", "L_G", "L_I", "D_I", "D_H", "E_k"]))
-                        E_CB = init_conds["E_CB"]
-                        expected = init_conds["L_G"] + init_conds["L_I"] -
-                                   init_conds["D_I"] - init_conds["D_H"] - init_conds["E_k"]
-                        if !isapprox(E_CB, expected, rtol=0.05)
-                            push!(balance_violations, "$file_key: E_CB=$E_CB vs expected=$expected")
+                        # Nonnegative social benefits: a negative sb_other gives
+                        # households with zero income a negative consumption
+                        # budget and aborts simulations (HU 2024Q1 before the clamp)
+                        if haskey(init_conds, "sb_other")
+                            val = init_conds["sb_other"]
+                            if !(val >= 0)
+                                push!(negative_benefits, "$file_key: sb_other = $val")
+                            end
                         end
-                    end
 
-                catch e
-                    # Skip files with errors
+                        # Check balance sheet identity
+                        if all(haskey.(Ref(init_conds), ["E_CB", "L_G", "L_I", "D_I", "D_H", "E_k"]))
+                            E_CB = init_conds["E_CB"]
+                            expected = init_conds["L_G"] + init_conds["L_I"] -
+                                       init_conds["D_I"] - init_conds["D_H"] - init_conds["E_k"]
+                            if !isapprox(E_CB, expected, rtol=0.05)
+                                push!(balance_violations, "$file_key: E_CB=$E_CB vs expected=$expected")
+                            end
+                        end
+
+                    catch e
+                        # Skip files with errors
+                    end
                 end
             end
         end
@@ -254,6 +271,15 @@ end
             if length(negative_stocks) > 0
                 for v in negative_stocks[1:min(10, length(negative_stocks))]
                     @warn "Negative stock: $v"
+                end
+            end
+        end
+
+        @testset "Nonnegative social benefits across all countries" begin
+            @test length(negative_benefits) == 0
+            if length(negative_benefits) > 0
+                for v in negative_benefits[1:min(10, length(negative_benefits))]
+                    @warn "Negative social benefits: $v"
                 end
             end
         end
