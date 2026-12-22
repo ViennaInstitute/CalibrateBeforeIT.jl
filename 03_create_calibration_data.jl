@@ -18,17 +18,6 @@ import BeforeIT as Bit
 mkpath(CBit.eurostat_path)
 mkpath(CBit.calibration_output_path)
 
-## Save calibration data into such a struct (TODO should be sourced from
-## BeforeIT.jl)
-struct CalibrationData
-    calibration::Dict{String, Any}
-    figaro::Dict{String, Any}
-    data::Dict{String, Any}
-    ea::Dict{String, Any}
-    max_calibration_date::CBit.DateTime
-    estimation_date::CBit.DateTime
-end
-
 ##------------------------------------------------------------
 ## Step 4: "Import EA data"
 # model_scale = 1/100
@@ -94,7 +83,7 @@ for geo in all_countries
         ctry_figaro)
 
     ## Create calibration object (same for all quarters)
-    calibration_object = CalibrationData(
+    calibration_object = Bit.CalibrationData(
         ctry_calibration_data,
         ctry_figaro,
         ctry_data,
