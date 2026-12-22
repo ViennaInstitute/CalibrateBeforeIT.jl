@@ -39,3 +39,4 @@
 /data/010_eurostat_tables_2026_01_24/
 .opencode_tmp
 /docs/*
+/test/Manifest*.toml
